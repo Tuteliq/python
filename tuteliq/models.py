@@ -1,8 +1,9 @@
 """Data models for Tuteliq SDK."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 # =============================================================================
 # Enums
@@ -16,6 +17,19 @@ class Severity(str, Enum):
     MEDIUM = "medium"
     HIGH = "high"
     CRITICAL = "critical"
+
+
+class AgeSource(str, Enum):
+    """How an age sent with a request is known.
+
+    Only an age of 18 or more that is verified, or sent with no source, is taken as
+    showing that the person is an adult. An age under 18 is always used.
+    """
+
+    VERIFIED = "verified"
+    ESTIMATED = "estimated"
+    SELF_DECLARED = "self_declared"
+    UNKNOWN = "unknown"
 
 
 class GroomingRisk(str, Enum):
@@ -273,21 +287,50 @@ class BullyingResult:
 # =============================================================================
 
 
+Timestamp = Union[str, datetime]
+"""A date and time with a time zone: an ISO 8601 string such as 2026-12-22T10:00:00Z,
+or a timezone-aware datetime. A datetime without a time zone is refused."""
+
+
 @dataclass
 class GroomingMessage:
-    """A message in a conversation for grooming detection."""
+    """A message in a conversation for grooming detection.
+
+    Attributes:
+        timestamp: When this message was sent. Read only when a first contact is sent.
+        sender_age: Age of this message's sender.
+        sender_age_source: How `sender_age` is known. Send only with `sender_age`.
+    """
 
     role: MessageRole
     content: str
-    timestamp: Optional[str] = None
+    timestamp: Optional[Timestamp] = None
+    sender_age: Optional[int] = None
+    sender_age_source: Optional[AgeSource] = None
 
 
 @dataclass
 class DetectGroomingInput:
-    """Input for grooming detection."""
+    """Input for grooming detection.
+
+    Attributes:
+        child_age: Age of the child in the conversation.
+        child_age_source: How `child_age` is known. Send only with `child_age`.
+        participant_age: Age of the non-minor participant.
+        participant_age_source: How `participant_age` is known. Send only with
+            `participant_age`.
+        first_contact_at: When the participants first made contact.
+        first_contact_elapsed_seconds: Instead of `first_contact_at`, the seconds from
+            first contact to the last message in this request.
+    """
 
     messages: list[GroomingMessage]
     child_age: Optional[int] = None
+    child_age_source: Optional[AgeSource] = None
+    participant_age: Optional[int] = None
+    participant_age_source: Optional[AgeSource] = None
+    first_contact_at: Optional[Timestamp] = None
+    first_contact_elapsed_seconds: Optional[float] = None
     context: Optional[AnalysisContext] = None
     external_id: Optional[str] = None
     metadata: Optional[dict[str, Any]] = None
