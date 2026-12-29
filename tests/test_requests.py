@@ -2,6 +2,7 @@
 
 import json
 import warnings
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -9,11 +10,15 @@ import pytest
 
 from tuteliq import (
     ActionPlanResult,
+    AgeSource,
     ChipPolicy,
     CreateVerificationSessionInput,
+    DetectGroomingInput,
     DocumentType,
     FaceMatchResult,
     GetActionPlanInput,
+    GroomingMessage,
+    MessageRole,
     Tuteliq,
     VerificationMode,
     VerificationSession,
@@ -172,3 +177,95 @@ class TestActionPlan:
 
     def test_a_tailored_plan_is_not_general_guidance(self) -> None:
         assert ActionPlanResult.from_dict(PLAN).general_guidance is False
+
+
+GROOMING = {
+    "grooming_risk": "none",
+    "confidence": 0.9,
+    "flags": [],
+    "rationale": "",
+    "risk_score": 0.0,
+    "recommended_action": "none",
+}
+
+
+class TestDetectGrooming:
+    async def body_for(self, input_data: DetectGroomingInput) -> dict[str, Any]:
+        client, sent = client_with(lambda r: httpx.Response(200, json=GROOMING))
+        await client.detect_grooming(input_data)
+        body: dict[str, Any] = json.loads(sent[0].content)
+        return body
+
+    def message(self, **fields: Any) -> GroomingMessage:
+        return GroomingMessage(role=MessageRole.ADULT, content="Hi there", **fields)
+
+    async def test_sends_how_each_age_is_known(self) -> None:
+        body = await self.body_for(
+            DetectGroomingInput(
+                messages=[self.message(sender_age=30, sender_age_source=AgeSource.SELF_DECLARED)],
+                child_age=12,
+                child_age_source=AgeSource.VERIFIED,
+                participant_age=30,
+                participant_age_source=AgeSource.ESTIMATED,
+            )
+        )
+        assert body["context"]["child_age"] == 12
+        assert body["context"]["child_age_source"] == "verified"
+        assert body["context"]["participant_age"] == 30
+        assert body["context"]["participant_age_source"] == "estimated"
+        assert body["messages"][0]["sender_age"] == 30
+        assert body["messages"][0]["sender_age_source"] == "self_declared"
+
+    async def test_sends_the_first_contact_and_message_times_as_given(self) -> None:
+        body = await self.body_for(
+            DetectGroomingInput(
+                messages=[self.message(timestamp="2026-12-22T11:00:00+01:00")],
+                first_contact_at="2026-12-20T10:00:00Z",
+            )
+        )
+        assert body["context"]["first_contact_at"] == "2026-12-20T10:00:00Z"
+        assert body["messages"][0]["timestamp"] == "2026-12-22T11:00:00+01:00"
+
+    async def test_sends_an_aware_datetime_with_its_offset(self) -> None:
+        cet = timezone(timedelta(hours=1))
+        body = await self.body_for(
+            DetectGroomingInput(
+                messages=[self.message(timestamp=datetime(2026, 12, 22, 11, 0, tzinfo=cet))],
+                first_contact_at=datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc),
+            )
+        )
+        assert body["context"]["first_contact_at"] == "2026-12-20T10:00:00+00:00"
+        assert body["messages"][0]["timestamp"] == "2026-12-22T11:00:00+01:00"
+
+    async def test_a_datetime_without_a_time_zone_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="time zone"):
+            await self.body_for(
+                DetectGroomingInput(
+                    messages=[self.message()], first_contact_at=datetime(2026, 12, 20, 10, 0)
+                )
+            )
+        with pytest.raises(ValueError, match="time zone"):
+            await self.body_for(
+                DetectGroomingInput(messages=[self.message(timestamp=datetime(2026, 12, 22))])
+            )
+
+    async def test_sends_the_seconds_since_first_contact(self) -> None:
+        body = await self.body_for(
+            DetectGroomingInput(messages=[self.message()], first_contact_elapsed_seconds=0)
+        )
+        assert body["context"]["first_contact_elapsed_seconds"] == 0
+
+    async def test_leaves_out_what_is_not_set(self) -> None:
+        body = await self.body_for(DetectGroomingInput(messages=[self.message()]))
+        assert body["messages"] == [{"sender_role": "adult", "text": "Hi there"}]
+        for field in (
+            "child_age_source",
+            "participant_age",
+            "participant_age_source",
+            "first_contact_at",
+            "first_contact_elapsed_seconds",
+        ):
+            assert field not in body["context"]
+
+    def test_age_source_values(self) -> None:
+        assert [s.value for s in AgeSource] == ["verified", "estimated", "self_declared", "unknown"]

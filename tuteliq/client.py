@@ -4,6 +4,7 @@ import asyncio
 import json
 import warnings
 from collections.abc import Coroutine
+from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Optional, Union
 
@@ -57,6 +58,7 @@ from tuteliq.models import (
     EmotionsResult,
     GenerateReportInput,
     GetActionPlanInput,
+    GroomingMessage,
     GroomingResult,
     IdentityRetrieveResult,
     ImageAnalysisResult,
@@ -92,6 +94,28 @@ from tuteliq.models import (
 def _enum_value(value: Any) -> Any:
     """The wire value of an enum member, or the value as given."""
     return value.value if isinstance(value, Enum) else value
+
+
+def _iso_timestamp(value: Union[str, datetime]) -> str:
+    """An ISO 8601 string as given, or an aware datetime with its offset. A naive datetime
+    is refused rather than sent as if it were UTC."""
+    if isinstance(value, str):
+        return value
+    if value.utcoffset() is None:
+        raise ValueError("A datetime sent to Tuteliq needs a time zone, such as timezone.utc")
+    return value.isoformat()
+
+
+def _grooming_message(msg: GroomingMessage) -> dict[str, Any]:
+    """One grooming message as the API reads it, leaving out what is not set."""
+    body: dict[str, Any] = {"sender_role": msg.role.value, "text": msg.content}
+    if msg.sender_age is not None:
+        body["sender_age"] = msg.sender_age
+    if msg.sender_age_source is not None:
+        body["sender_age_source"] = _enum_value(msg.sender_age_source)
+    if msg.timestamp is not None:
+        body["timestamp"] = _iso_timestamp(msg.timestamp)
+    return body
 
 
 class Tuteliq:
@@ -272,15 +296,22 @@ class Tuteliq:
             GroomingResult with detection details.
         """
         body: dict[str, Any] = {
-            "messages": [
-                {"sender_role": msg.role.value, "text": msg.content}
-                for msg in input_data.messages
-            ]
+            "messages": [_grooming_message(msg) for msg in input_data.messages]
         }
 
         context: dict[str, Any] = {}
         if input_data.child_age:
             context["child_age"] = input_data.child_age
+        if input_data.child_age_source is not None:
+            context["child_age_source"] = _enum_value(input_data.child_age_source)
+        if input_data.participant_age is not None:
+            context["participant_age"] = input_data.participant_age
+        if input_data.participant_age_source is not None:
+            context["participant_age_source"] = _enum_value(input_data.participant_age_source)
+        if input_data.first_contact_at is not None:
+            context["first_contact_at"] = _iso_timestamp(input_data.first_contact_at)
+        if input_data.first_contact_elapsed_seconds is not None:
+            context["first_contact_elapsed_seconds"] = input_data.first_contact_elapsed_seconds
         if input_data.context:
             context.update(input_data.context.to_dict())
         context["platform"] = self._resolve_platform(context.get("platform"))

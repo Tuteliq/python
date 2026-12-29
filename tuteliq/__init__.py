@@ -30,6 +30,7 @@ from tuteliq.models import (
     AccountExportResult,
     ActionPlanResult,
     AgeCalibration,
+    AgeSource,
     AgeVerificationResult,
     AnalyseMultiInput,
     AnalyseMultiResult,
@@ -144,6 +145,7 @@ __all__ = [
     # Enums
     "Severity",
     "GroomingRisk",
+    "AgeSource",
     "RiskLevel",
     "EmotionTrend",
     "Audience",
