@@ -26,6 +26,7 @@ from tuteliq.errors import (
 if TYPE_CHECKING:
     from tuteliq.voice_stream import VoiceStreamConfig, VoiceStreamHandlers, VoiceStreamSession
 
+from tuteliq.actions import strongest_action
 from tuteliq.models import (
     AccountDeletionResult,
     AccountExportResult,
@@ -457,20 +458,10 @@ class Tuteliq:
             findings.append(f"Unsafe content: {', '.join(unsafe_result.categories)}")
         summary = ". ".join(findings) if findings else "No safety concerns detected."
 
-        # Determine recommended action
-        recommended_action = "none"
-        actions = []
-        if bullying_result:
-            actions.append(bullying_result.recommended_action)
-        if unsafe_result:
-            actions.append(unsafe_result.recommended_action)
-
-        if "immediate_intervention" in actions:
-            recommended_action = "immediate_intervention"
-        elif "flag_for_moderator" in actions:
-            recommended_action = "flag_for_moderator"
-        elif "monitor" in actions:
-            recommended_action = "monitor"
+        # The combined action: the strongest of the results.
+        recommended_action = strongest_action(
+            [r.recommended_action for r in (bullying_result, unsafe_result) if r is not None]
+        )
 
         return AnalyzeResult(
             risk_level=risk_level,
